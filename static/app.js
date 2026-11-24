@@ -22,7 +22,7 @@ function beforeUnloadHandler(e){e.preventDefault();e.returnValue='构建任务�
 function debounce(fn,d){let t=null;return function(...a){clearTimeout(t);t=setTimeout(()=>fn.apply(this,a),d)}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
-async function fetchJsonWithTimeout(url,options={},timeout=REQUEST_TIMEOUT_MS){
+async function fetchJsonWithTimeout(url,options={},timeout=REQUEST_TIMEOUT_MS,allowEmptyJson=false){
     const controller=new AbortController(),externalSignal=options.signal;
     const abort=()=>controller.abort();
     if(externalSignal){
@@ -33,12 +33,22 @@ async function fetchJsonWithTimeout(url,options={},timeout=REQUEST_TIMEOUT_MS){
     try{
         const response=await fetch(url,{...options,signal:controller.signal});
         // Keep the deadline active while reading the response body as well.
-        const data=await response.json();
+        let data;
+        try{
+            data=await response.json();
+        }catch(err){
+            if(!allowEmptyJson||controller.signal.aborted)throw err;
+            data={};
+        }
         return {response,data};
     }finally{
         clearTimeout(timer);
         if(externalSignal)externalSignal.removeEventListener('abort',abort);
     }
+}
+
+function stripOssArtifactSuffix(name){
+    return String(name||'').replace(/_[0-9a-f]{12}(?=\.tar\.gz$)/,'');
 }
 
 function setTaskInUrl(taskId){
@@ -52,7 +62,7 @@ function showToast(message,type){
     const region=document.getElementById('toastRegion');
     if(!region||!message)return;
     const el=document.createElement('div');
-    el.className='toast'+(type==='error'?' error':'');
+    el.className='toast'+(type==='error'?' error':type==='success'?' success':'');
     el.textContent=message;
     region.appendChild(el);
     requestAnimationFrame(()=>el.classList.add('show'));
@@ -105,9 +115,8 @@ function syncUrlParams(){
 async function loadChannels(preferred){
     const sel=document.getElementById('channelSelect');
     try{
-        const r=await fetch('/channels',{cache:'no-store'});
-        const d=await r.json();
-        if(d.success&&Array.isArray(d.channels))channelList=d.channels;
+        const {response:r,data:d}=await fetchJsonWithTimeout('/channels',{cache:'no-store'});
+        if(r.ok&&d.success&&Array.isArray(d.channels))channelList=d.channels;
     }catch(e){channelList=[]}
     if(!channelList.length){
         if(currentPicker)currentPicker.setOptions([],'版本线加载失败');
@@ -270,10 +279,9 @@ async function fetchVersions(channel){
     if(!channel)return;
     if(currentPicker)currentPicker.setOptions([], '加载中...');
     try{
-        const r=await fetch(`/versions?channel=${encodeURIComponent(channel)}`);
+        const {response:r,data:d}=await fetchJsonWithTimeout(`/versions?channel=${encodeURIComponent(channel)}`,{cache:'no-store'});
         if(currentChannel!==channel)return;
-        const d=await r.json();
-        if(d.success&&d.versions){versionData=d.versions;packageNameTemplate=d.package_name_template||'';renderVersionOptions()}
+        if(r.ok&&d.success&&d.versions){versionData=d.versions;packageNameTemplate=d.package_name_template||'';renderVersionOptions()}
         else{versionData=[];renderVersionOptions(true)}
     }catch(e){if(currentChannel!==channel)return;versionData=[];renderVersionOptions(true)}
 }
@@ -316,15 +324,18 @@ function updateV6Preview(){
     const expected=packageNameTemplate
         ? packageNameTemplate.replace('{current}',from).replace('{target}',to)
         : '';
-    const existing=expected?(existingFilesData||[]).find(f=>f.name===expected):null;
+    const existing=expected
+        ? (existingFilesData||[]).find(f=>stripOssArtifactSuffix(f.name)===expected)
+        : null;
 
     const info=document.createElement('span');
-    info.textContent=`✓ 已选定跨越 ${span} 个 patch 版本（${cur.display||cur.value} → ${tgt.display||tgt.value}）`;
+    info.textContent=`已选定跨越 ${span} 个 patch 版本（${cur.display||cur.value} → ${tgt.display||tgt.value}）`;
     el.appendChild(info);
     if(existing){
         const link=document.createElement('a');
         link.href=`/download-existing/${encodeURIComponent(existing.name)}`;
-        link.textContent='（已有同名升级包，可直接下载）';
+        link.textContent='已有同名升级包，可直接下载';
+        link.addEventListener('click',ev=>checkExistingFileDownload(ev,link));
         el.appendChild(link);
     }
 }
@@ -361,13 +372,13 @@ function handleCancelBuild(){
     if(!currentTaskId)return;
     const btn=document.getElementById('btnCancelBuild');
     btn.disabled=true;btn.textContent='取消中...';
-    fetch(`/build/${encodeURIComponent(currentTaskId)}/cancel`,{method:'POST'})
-        .then(r=>r.json())
-        .then(d=>{
-            if(!d.success){
-                addLog(d.message||'取消请求失败','error');
+    fetchJsonWithTimeout(`/build/${encodeURIComponent(currentTaskId)}/cancel`,{method:'POST'},REQUEST_TIMEOUT_MS,true)
+        .then(({response:r,data:d})=>{
+            if(!r.ok||!d.success){
+                const msg=d.message||'取消请求失败';
+                addLog(msg,'error');
                 btn.disabled=false;btn.textContent='取消构建';
-                showToast(d.message||'取消请求失败','error');
+                showToast(msg,'error');
             }
         })
         .catch(()=>{
@@ -503,10 +514,8 @@ function startBuildProcess(e){
 
     // V6/V7 统一：先 POST 建任务拿 task_id，再用 GET 订阅 SSE。
     // 这样 SSE 重连只会重放日志，不会重复入队。
-    fetch('/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-        .then(async r=>{
-            let d={};
-            try{d=await r.json()}catch(err){}
+    fetchJsonWithTimeout('/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},REQUEST_TIMEOUT_MS,true)
+        .then(({response:r,data:d})=>{
             if(!r.ok||!d.success||!d.task_id){
                 throw new Error(d.message||`提交构建任务失败（HTTP ${r.status}）`);
             }
@@ -521,7 +530,9 @@ function startBuildProcess(e){
             connectBuildStream(`/build?task_id=${encodeURIComponent(d.task_id)}`);
         })
         .catch(err=>{
-            const message=err&&err.message?err.message:'提交构建任务失败，请检查网络';
+            const message=err&&err.name==='AbortError'
+                ?'提交构建任务超时，请检查网络后重试'
+                :(err&&err.message?err.message:'提交构建任务失败，请检查网络');
             resetBuildState();
             showToast(message,'error');
         });
@@ -531,7 +542,6 @@ function resumeBuildTask(taskId){
     stopBuildObservation();
     currentTaskId=taskId;isBuilding=true;sseRetries=0;setModeLocked(true);
     window.addEventListener('beforeunload',beforeUnloadHandler);
-    requestNotificationPermission();
     setBuildButtonsBusy();showCancelButton(true,false);hideCompletionActions();
     const bc=document.getElementById('buildCard'),bl=document.getElementById('buildLog');
     bc.classList.add('active');bl.innerHTML='';setLogExpanded(true);lastLogSeq=0;
@@ -727,28 +737,17 @@ function updatePipelineStepper(status, percent, message){
     for(let i = 1; i <= 4; i++){
         const item = stepper.querySelector(`[data-step="${i}"]`);
         if(!item) continue;
-        const sub = item.querySelector('.step-sub');
-        const defaultText = sub ? sub.dataset.default : '';
 
         item.classList.remove('waiting', 'active', 'completed', 'error');
 
         if(isComplete){
             item.classList.add('completed');
-            if(sub) sub.textContent = (i === 4 && message) ? message : (defaultText || '');
         } else if(i < activeStep){
             item.classList.add('completed');
-            if(sub && defaultText) sub.textContent = defaultText;
         } else if(i === activeStep){
-            if(isError){
-                item.classList.add('error');
-                if(sub) sub.textContent = message || '执行失败';
-            } else {
-                item.classList.add('active');
-                if(sub) sub.textContent = message || defaultText || '进行中...';
-            }
+            item.classList.add(isError ? 'error' : 'active');
         } else {
             item.classList.add('waiting');
-            if(sub && defaultText) sub.textContent = defaultText;
         }
     }
 
@@ -1013,9 +1012,7 @@ async function cancelTaskFromOverview(taskId,btn){
     const original=btn.textContent;
     btn.disabled=true;btn.textContent='取消中...';
     try{
-        const r=await fetch(`/build/${encodeURIComponent(taskId)}/cancel`,{method:'POST'});
-        let d={};
-        try{d=await r.json()}catch(e){}
+        const {response:r,data:d}=await fetchJsonWithTimeout(`/build/${encodeURIComponent(taskId)}/cancel`,{method:'POST'},REQUEST_TIMEOUT_MS,true);
         if(!r.ok||!d.success)throw new Error(d.message||'取消请求失败');
         showToast('取消请求已提交');
         refreshTaskOverview();
@@ -1061,30 +1058,37 @@ async function fetchExistingFiles(){
     const fl=document.getElementById('filesLoading'),nf=document.getElementById('noFilesMessage'),fs=document.getElementById('filesList');
     fl.style.display='flex';nf.style.display='none';fs.innerHTML='';
     try{
-        const r=await fetch('/existing-packages'),d=await r.json();fl.style.display='none';
-        if(d.success&&d.files&&d.files.length>0){existingFilesData=d.files;renderExistingFiles(d.files);updateFilesSummary(d.files.length);newPackageName=''}
+        const {response:r,data:d}=await fetchJsonWithTimeout('/existing-packages',{cache:'no-store'});
+        fl.style.display='none';
+        if(r.ok&&d.success&&d.files&&d.files.length>0){existingFilesData=d.files;renderExistingFiles(d.files);updateFilesSummary(d.files.length);newPackageName=''}
         else{existingFilesData=[];nf.style.display='flex';updateFilesSummary(0);newPackageName=''}
         updateV6Preview();
     }catch(e){fl.style.display='none';existingFilesData=[];nf.style.display='flex';updateFilesSummary(0);updateV6Preview()}
+}
+function formatPackageDisplay(f){
+    const displayName=stripOssArtifactSuffix(f.name);
+    const m=displayName.match(/deepflow_patch_v(\d+)_(.+)_(.+)\.tar\.gz/);
+    const custom=displayName.match(/deepflow_patch_custom_(.+)\.tar\.gz/);
+    let label;
+    if(m)label=m[2]+' → '+m[3].replace(/_/g,'-');
+    else if(custom)label='自定义镜像包'+(f.mtime?'':customTimeLabel(custom[1]));
+    else label=displayName.replace('deepflow_patch_','').replace('.tar.gz','');
+    const code=m?'v'+m[1]:(custom?'custom':'');
+    return {label,code};
 }
 function renderExistingFiles(files){
     const fl=document.getElementById('filesList'),nf=document.getElementById('noFilesMessage');
     if(!files||files.length===0){nf.style.display='flex';fl.innerHTML='';return}
     nf.style.display='none';
     fl.innerHTML=files.map(f=>{
-        // OSS objects have a per-artifact suffix; keep the displayed patch range readable.
-        const displayName=f.name.replace(/_[0-9a-f]{12}(?=\.tar\.gz$)/,'');
-        const m=displayName.match(/deepflow_patch_v(\d+)_(.+)_(.+)\.tar\.gz/);
-        const custom=displayName.match(/deepflow_patch_custom_(.+)\.tar\.gz/);
-        let d;
-        if(m)d=m[2]+' → '+m[3].replace(/_/g,'-');
-        else if(custom)d='自定义镜像包'+customTimeLabel(custom[1]);
-        else d=f.name.replace('deepflow_patch_','').replace('.tar.gz','');
-        const code=m?'v'+m[1]:(custom?'custom':'');
+        const {label:d,code}=formatPackageDisplay(f);
         const codeChip=code?`<span class="pkg-code">${code}</span>`:'';
         const mb=(f.size/1048576).toFixed(1);
+        const mtimeText=f.mtime?formatClock(f.mtime):'';
+        const metaParts=[`${mb} MB`];
+        if(mtimeText&&mtimeText!=='-')metaParts.push(mtimeText);
         const badge=(f.name===newPackageName)?'<span class="pkg-new">NEW</span>':'';
-        return`<div class="pkg-item"><div class="pkg-info"><div class="pkg-name" title="${escapeHtml(f.name)}">${codeChip}${escapeHtml(d)}${badge}</div><div class="pkg-meta">${mb} MB</div></div><div class="pkg-actions"><button type="button" class="pkg-action-btn secondary" title="复制跳板机 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY}</button><a class="pkg-action-btn" href="/download-existing/${encodeURIComponent(f.name)}" onclick="return checkExistingFileDownload(event,this)">${ICON_DOWNLOAD} 下载</a></div></div>`;
+        return`<div class="pkg-item"><div class="pkg-info"><div class="pkg-name" title="${escapeHtml(f.name)}">${codeChip}${escapeHtml(d)}${badge}</div><div class="pkg-meta">${escapeHtml(metaParts.join(' · '))}</div></div><div class="pkg-actions"><button type="button" class="pkg-action-btn secondary" title="复制跳板机 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY}</button><a class="pkg-action-btn" href="/download-existing/${encodeURIComponent(f.name)}" data-download="1">${ICON_DOWNLOAD} 下载</a></div></div>`;
     }).join('');
 }
 
@@ -1140,8 +1144,11 @@ function closeDrawer(){
     lastFocusBeforeDrawer=null;
 }
 function filterExistingFiles(){
-    const q=document.getElementById('fileSearchInput').value.toLowerCase();
-    renderExistingFiles(q?existingFilesData.filter(f=>f.name.toLowerCase().includes(q)):existingFilesData);
+    const q=document.getElementById('fileSearchInput').value.trim().toLowerCase();
+    renderExistingFiles(q?existingFilesData.filter(f=>{
+        const {label,code}=formatPackageDisplay(f);
+        return f.name.toLowerCase().includes(q)||label.toLowerCase().includes(q)||code.toLowerCase().includes(q);
+    }):existingFilesData);
 }
 function checkExistingFileDownload(e,el){
     if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button>0)return true;
@@ -1175,6 +1182,7 @@ function isValidImageReference(value){
 /* ================================================================
    V7 TAGS & BATCH MODAL
    ================================================================ */
+const V7_SPLIT_RE=/[,，;；\n\r\s]+/;
 let v7Tags=[];
 
 function renderV7Tags(){
@@ -1222,7 +1230,7 @@ function renderV7Tags(){
 
 function addV7Tokens(text){
     if(!text)return 0;
-    const tokens=String(text).split(/[,，;\n\r\s]+/).map(s=>s.trim()).filter(Boolean);
+    const tokens=String(text).split(V7_SPLIT_RE).map(s=>s.trim()).filter(Boolean);
     if(!tokens.length)return 0;
 
     let addedCount=0;
@@ -1285,7 +1293,7 @@ function closeBatchModal(){
 function batchModalValidation(){
     const textarea=document.getElementById('batchModalTextarea');
     const raw=textarea?textarea.value:'';
-    const tokens=String(raw).split(/[,，;\n\r\s]+/).map(s=>s.trim()).filter(Boolean);
+    const tokens=String(raw).split(V7_SPLIT_RE).map(s=>s.trim()).filter(Boolean);
     const valid=[],invalid=[],seen=new Set();
     let duplicates=0;
     tokens.forEach(t=>{
@@ -1344,7 +1352,7 @@ function confirmBatchModal(){
 }
 
 function parseV7Images(raw){
-    const tokens=String(raw||'').split(/[,，;\n\r]+/).map(s=>s.trim()).filter(Boolean);
+    const tokens=String(raw||'').split(V7_SPLIT_RE).map(s=>s.trim()).filter(Boolean);
     const valid=[],invalid=[],seen=new Set();let duplicates=0;
     tokens.forEach(t=>{
         if(!isValidImageReference(t)){invalid.push(t);return}
@@ -1505,6 +1513,11 @@ function initEventListeners(){
     const filesList=document.getElementById('filesList');
     if(filesList){
         filesList.addEventListener('click',e=>{
+            const link=e.target.closest('[data-download]');
+            if(link){
+                checkExistingFileDownload(e,link);
+                return;
+            }
             const btn=e.target.closest('[data-copy-cmd]');
             if(btn){
                 e.preventDefault();

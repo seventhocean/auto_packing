@@ -5,22 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DeepFlow 升级包构建</title>
     <link rel="icon" href="static/favicon.ico" type="image/x-icon">
-    <link rel="stylesheet" href="static/app.css?v=20261028b">
-    <script src="static/app.js?v=20261028b" defer></script>
+    <link rel="stylesheet" href="static/app.css?v=20261124a">
+    <script src="static/app.js?v=20261124a" defer></script>
 </head>
 <body data-mode="v6">
 <div class="app-shell">
 
     <!-- HEADER -->
     <header class="app-header">
-        <h1 class="header-title"><span>DeepFlow</span> <span class="header-subtitle">升级包构建</span></h1>
-        <div class="header-right">
-            <button type="button" class="btn-drawer-toggle" id="btnToggleDrawer" title="查看已有升级包"
-                aria-label="查看已有升级包" aria-controls="packagesDrawer" aria-expanded="false">
-                <svg class="icon icon-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-9zM2.5 3a.5.5 0 0 0-.5.5V5h12V3.5a.5.5 0 0 0-.5-.5h-11zm12 3H2v6.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V6z"/></svg>
-                <span class="btn-drawer-label">已有升级包</span>
-                <span class="header-badge" id="headerPackagesCount">-</span>
-            </button>
+        <div class="header-inner">
+            <h1 class="header-title">
+                <svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 4.8v6.4L8 14.5 2 11.2V4.8L8 1.5Zm0 1.5L3.4 5.5v5L8 13l4.6-2.5v-5L8 3Zm0 2 2.8 1.6v2.8L8 11 5.2 9.4V6.6L8 5Z"/></svg>
+                <span class="header-brand">DeepFlow</span>
+                <span class="header-sep" aria-hidden="true">/</span>
+                <span class="header-subtitle">升级包构建</span>
+            </h1>
+            <div class="header-right">
+                <button type="button" class="btn-drawer-toggle" id="btnToggleDrawer" title="查看已有升级包"
+                    aria-label="查看已有升级包" aria-controls="packagesDrawer" aria-expanded="false">
+                    <svg class="icon icon-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-9zM2.5 3a.5.5 0 0 0-.5.5V5h12V3.5a.5.5 0 0 0-.5-.5h-11zm12 3H2v6.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V6z"/></svg>
+                    <span class="btn-drawer-label">已有升级包</span>
+                    <span class="header-badge" id="headerPackagesCount">-</span>
+                </button>
+            </div>
         </div>
     </header>
 
@@ -28,17 +35,17 @@
     <div class="app-main">
         <main class="workspace">
 
-            <!-- MODE SWITCH：页面主决策，放在工作区顶部而不是 header 角落 -->
+            <!-- MODE SWITCH：紧凑分段切换器 -->
             <div class="mode-switch" id="modeToggle" role="radiogroup" aria-label="构建模式">
                 <label class="mode-card">
                     <input type="radio" name="buildMode" value="v6" aria-controls="v6Workspace" checked>
                     <span class="mode-card-body">
                         <span class="mode-card-icon">
-                            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9zm2 1v1.2h8V4.5H4zm0 3v1.2h5V7.5H4zm0 3v1.2h8v-1.2H4z"/></svg>
+                            <svg class="icon icon-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9zm2 1v1.2h8V4.5H4zm0 3v1.2h5V7.5H4zm0 3v1.2h8v-1.2H4z"/></svg>
                         </span>
                         <span class="mode-card-text">
-                            <span class="mode-card-title">固定版本镜像获取</span>
-                            <span class="mode-card-desc">选版本线与起止 patch，自动算差集镜像并打包</span>
+                            <span class="mode-card-title">固定版本差集</span>
+                            <span class="mode-card-desc">选版本线与起止 patch，自动算差集打包</span>
                         </span>
                     </span>
                 </label>
@@ -46,10 +53,10 @@
                     <input type="radio" name="buildMode" value="v7" aria-controls="v7Workspace">
                     <span class="mode-card-body">
                         <span class="mode-card-icon">
-                            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 5v6l-6 3.5L2 11V5l6-3.5zm0 1.7L3.5 5.9v4.2L8 12.8l4.5-2.7V5.9L8 3.2zm0 2.1 2.6 1.6v2.2L8 10.7 5.4 9.1V6.9L8 5.3z"/></svg>
+                            <svg class="icon icon-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 5v6l-6 3.5L2 11V5l6-3.5zm0 1.7L3.5 5.9v4.2L8 12.8l4.5-2.7V5.9L8 3.2zm0 2.1 2.6 1.6v2.2L8 10.7 5.4 9.1V6.9L8 5.3z"/></svg>
                         </span>
                         <span class="mode-card-text">
-                            <span class="mode-card-title">自定义镜像获取</span>
+                            <span class="mode-card-title">自定义镜像清单</span>
                             <span class="mode-card-desc">手填镜像清单，直接拉取并打包</span>
                         </span>
                     </span>
@@ -62,7 +69,7 @@
                     <div class="form-head">
                         <div class="v6-head-left">
                             <h2 class="form-card-title">构建参数</h2>
-                            <span class="v6-badge-mode">版本差集构建</span>
+                            <span class="v6-badge-mode">版本差集</span>
                         </div>
                         <div class="channel-picker">
                             <label class="channel-label" for="channelSelect">版本线</label>
@@ -96,9 +103,9 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="form-hint" id="v6Preview" aria-live="polite">选择已发布的起始版本与目标版本，系统将自动对比并计算差集镜像清单</div>
                     </div>
                     <div class="form-actions">
+                        <div class="form-hint" id="v6Preview" aria-live="polite">选择已发布的起始版本与目标版本，系统将自动对比并计算差集镜像清单</div>
                         <button type="submit" class="btn-build" id="v6BuildBtn" disabled>
                             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L13 8 5 3.2Z"/></svg> 开始构建
                         </button>
@@ -131,19 +138,18 @@
                             <div class="tag-box" id="v7TagContainer" role="group" aria-label="镜像胶囊列表">
                                 <div class="tag-list" id="v7TagList"></div>
                                 <input type="text" class="tag-inline-input" id="v7TagInlineInput"
-                                    placeholder="输入或粘贴镜像（如 deepflow-server:v6.6.5550），按回车或逗号添加..."
+                                    placeholder="输入或粘贴 name:tag，回车或逗号添加"
                                     autocomplete="off" spellcheck="false" aria-label="添加镜像">
-                            </div>
-                        </div>
-                        <div class="v7-status-bar">
-                            <div class="form-hint" id="v7Preview" aria-live="polite">格式：name:tag，支持直接粘贴多行或逗号文本</div>
-                            <div class="v7-quick-samples">
-                                <span class="v7-quick-label">常用样例：</span>
-                                <button type="button" class="btn-quick-sample" id="btnFillSampleV7">+ 填入3个样例镜像</button>
                             </div>
                         </div>
                     </div>
                     <div class="form-actions">
+                        <div class="v7-status-bar">
+                            <div class="form-hint" id="v7Preview" aria-live="polite">格式：name:tag，支持直接粘贴多行或逗号文本</div>
+                            <div class="v7-quick-samples">
+                                <button type="button" class="btn-quick-sample" id="btnFillSampleV7">+ 填入样例</button>
+                            </div>
+                        </div>
                         <button type="button" class="btn-build" id="v7BuildBtn" disabled>
                             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L13 8 5 3.2Z"/></svg> 开始构建
                         </button>
@@ -173,7 +179,7 @@
                     </div>
                 </div>
                 <div class="build-running">
-                    <!-- PIPELINE STEPPER (CHIP STYLE) -->
+                    <!-- PIPELINE STEPPER -->
                     <div class="pipeline-stepper" id="pipelineStepper">
                         <div class="step-item active" data-step="1">
                             <div class="step-indicator">
@@ -216,12 +222,11 @@
                     </div>
                     <div class="build-status-row">
                         <span class="build-status-text" aria-live="polite">
-                            <span id="taskStateText">等待中</span>
-                            &nbsp;·&nbsp;
-                            <span id="taskMessageText"></span>
+                            <span class="build-state-pill" id="taskStateText">等待中</span>
+                            <span class="build-message-text" id="taskMessageText"></span>
                         </span>
                         <div class="build-actions">
-                            <a class="btn-sm" id="btnDownloadPackage" style="display:none;" href="#">下载升级包</a>
+                            <a class="btn-sm primary" id="btnDownloadPackage" style="display:none;" href="#">下载升级包</a>
                             <button class="btn-sm" id="btnBackToTasks" style="display:none;" type="button">返回任务中心</button>
                             <button class="btn-sm danger" id="btnCancelBuild" style="display:none;" disabled>取消构建</button>
                             <button class="btn-sm" id="btnToggleLog">展开日志</button>
@@ -229,12 +234,10 @@
                     </div>
                     <div class="terminal-container" id="terminalContainer">
                         <div class="terminal-header">
-                            <div class="terminal-dots">
-                                <span class="dot dot-close"></span>
-                                <span class="dot dot-minimize"></span>
-                                <span class="dot dot-maximize"></span>
+                            <div class="terminal-heading">
+                                <svg class="icon icon-sm terminal-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3A1.5 1.5 0 0 0 1 4.5v7A1.5 1.5 0 0 0 2.5 13h11a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 13.5 3h-11Zm0 1h11a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5Zm1.7 1.8L7.4 8 4.2 10.2l.6.8L9 8 4.8 5l-.6.8Zm4.3 4.2h3.5V9H8.5v1Z"/></svg>
+                                <div class="terminal-title" id="terminalTitle">console · worker-output</div>
                             </div>
-                            <div class="terminal-title" id="terminalTitle">console &nbsp;·&nbsp; worker-output</div>
                             <div class="terminal-tools">
                                 <button type="button" class="btn-icon" id="btnCopyLog" title="复制完整日志">
                                     <svg class="icon icon-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h8v2H4V2zm10 4v9H2V6h3V4h6v2h3zm-2 2H4v5h8V8z"/></svg>
@@ -249,7 +252,7 @@
                         <div class="build-log" id="buildLog"></div>
                     </div>
                 </div>
-                <!-- 状态条常驻：构建进行中也能看到队列/并发/磁盘，不再被构建视图顶掉 -->
+                <!-- 状态条常驻 -->
                 <div class="system-strip" id="systemStrip">
                     <span class="system-item"><span class="status-dot" id="workerDot"></span><span id="workerText">Worker 状态未知</span></span>
                     <span class="system-item">队列 <b id="queueLength">-</b></span>
@@ -261,7 +264,7 @@
     </div>
 </div>
 
-<!-- PACKAGES DRAWER & OVERLAY (FROSTED GLASS) -->
+<!-- PACKAGES DRAWER & OVERLAY -->
 <div class="drawer-overlay" id="drawerOverlay"></div>
 <div class="packages-drawer" id="packagesDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true" inert>
     <div class="drawer-header">
@@ -274,7 +277,7 @@
         </button>
     </div>
     <div class="drawer-body">
-        <input type="text" class="packages-search" id="fileSearchInput" placeholder="搜索升级包..." aria-label="搜索已有升级包">
+        <input type="text" class="packages-search" id="fileSearchInput" placeholder="搜索版本线、版本号或文件名..." aria-label="搜索已有升级包">
         <div class="packages-list" id="existingFilesContainer">
             <div class="pkg-skeleton-list" id="filesLoading">
                 <div class="pkg-skeleton"></div>
@@ -287,7 +290,7 @@
     </div>
 </div>
 
-<!-- BATCH IMPORT / EDIT MODAL (FROSTED GLASS) -->
+<!-- BATCH IMPORT / EDIT MODAL -->
 <div class="modal-overlay" id="batchModalOverlay" aria-hidden="true" inert>
     <div class="modal-dialog" role="dialog" aria-labelledby="batchModalTitle" aria-modal="true">
         <div class="modal-header">
@@ -303,7 +306,7 @@
         </div>
         <div class="modal-body">
             <p class="modal-description">
-                支持直接粘贴整段文本（换行、逗号、分号分隔）。系统会自动切词、去重、并校验格式。
+                支持直接粘贴整段文本（换行、逗号、分号、空格分隔）。系统会自动切词、去重并校验格式。
             </p>
             <textarea class="modal-textarea" id="batchModalTextarea"
                 placeholder="deepflow-server:v6.6.5550&#10;deepflow-agent:v6.6.5617&#10;pcap:v6.6.220"
@@ -316,7 +319,7 @@
         </div>
         <div class="modal-footer">
             <button type="button" class="btn-modal-cancel" id="btnCancelBatchModal">取消</button>
-            <button type="button" class="btn-modal-confirm" id="btnConfirmBatchModal">确认同步到胶囊</button>
+            <button type="button" class="btn-modal-confirm" id="btnConfirmBatchModal">确认同步到清单</button>
         </div>
     </div>
 </div>
