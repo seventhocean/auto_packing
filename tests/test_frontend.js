@@ -232,7 +232,8 @@ test('task downloads use their unique OSS object and failed uploads expose no do
     h.context.renderExistingFiles([{name:'deepflow_patch_v669_01_03_abcdef123456.tar.gz',size:2097152,mtime:1700000000}]);
     const rendered=h.document.getElementById('filesList').innerHTML;
     assert.ok(rendered.includes('01 → 03'));
-    assert.ok(rendered.includes('2.0 MB · '));
+    assert.ok(rendered.includes('2.0 MB'));
+    assert.ok(rendered.includes(h.context.formatClock(1700000000)));
     assert.ok(!rendered.includes('onclick='));
 });
 
@@ -248,12 +249,45 @@ test('v6 preview matches existing OSS packages despite unique artifact suffix',(
     const children=h.document.getElementById('v6Preview').children;
     assert.equal(children.length,2);
     assert.equal(children[1].href,'/download-existing/deepflow_patch_v669_01_03_abcdef123456.tar.gz');
+    const matchHtml=h.document.getElementById('v6MatchBody').innerHTML;
+    assert.ok(matchHtml.includes('已命中同名历史包'));
+    assert.ok(matchHtml.includes('/download-existing/deepflow_patch_v669_01_03_abcdef123456.tar.gz'));
 });
 
-test('v7 image parser handles Chinese semicolons and whitespace consistently',()=>{
+test('v7 image parser handles Chinese semicolons, whitespace, and external registry detection',()=>{
     const h=harness();
-    const parsed=h.context.parseV7Images('agent:v1；server:v2  pcap:v3,agent:v1');
-    assert.deepEqual(Array.from(parsed.valid),['agent:v1','server:v2','pcap:v3']);
+    const parsed=h.context.parseV7Images('agent:v1；hub.deepflow.yunshan.net/dev/server:v2  registry.example.com:5000/dev/pcap:v3,agent:v1');
+    assert.deepEqual(Array.from(parsed.valid),['agent:v1','hub.deepflow.yunshan.net/dev/server:v2','registry.example.com:5000/dev/pcap:v3']);
+    assert.deepEqual(Array.from(parsed.external),['registry.example.com:5000/dev/pcap:v3']);
     assert.equal(parsed.duplicates,1);
     assert.equal(parsed.invalid.length,0);
+});
+
+test('switching to runs view auto-opens active task without recursion',()=>{
+    const h=harness();
+    h.run("lastActiveTasks=[{task_id:'active-1',status:'progress',percent:45}];selectedRunId='';currentTaskId='';setActiveView('runs')");
+    assert.equal(h.run('selectedRunId'),'active-1');
+    assert.equal(h.run('currentTaskId'),'active-1');
+    assert.equal(h.streams.length,1);
+    assert.ok(h.streams[0].url.includes('task_id=active-1'));
+    h.stop();
+});
+
+test('color scheme toggle overrides system preference and reverts cleanly',()=>{
+    const h=harness();
+    const meta={content:'light dark'};
+    const store=new Map();
+    h.document.querySelector=sel=>sel==='meta[name="color-scheme"]'?meta:null;
+    h.context.localStorage={
+        getItem:k=>store.has(k)?store.get(k):null,
+        setItem:(k,v)=>store.set(k,String(v)),
+        removeItem:k=>store.delete(k)
+    };
+    h.context.window.matchMedia=()=>({matches:true});
+    h.context.toggleColorScheme();
+    assert.equal(store.get('color-scheme'),'light');
+    assert.equal(meta.content,'light');
+    h.context.toggleColorScheme();
+    assert.equal(store.has('color-scheme'),false);
+    assert.equal(meta.content,'light dark');
 });
