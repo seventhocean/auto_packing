@@ -263,6 +263,18 @@ test('v7 image parser handles Chinese semicolons, whitespace, and external regis
     assert.equal(parsed.invalid.length,0);
 });
 
+test('artifact channel label tolerates one- and two-digit version codes',()=>{
+    const h=harness();
+    const one=h.run("formatPackageDisplay({name:'deepflow_patch_v7_build_v7_1790002120768_adc39414.tar.gz',mtime:1790002120})");
+    const two=h.run("formatPackageDisplay({name:'deepflow_patch_v71_88_90.tar.gz',mtime:1790002120})");
+    const three=h.run("formatPackageDisplay({name:'deepflow_patch_v719_122_143.tar.gz',mtime:1790002120})");
+    const custom=h.run("formatPackageDisplay({name:'deepflow_patch_custom_build_custom_1795055934175_52bafab8.tar.gz',mtime:1795055934})");
+    assert.equal(one.channelLabel,'V7 全量');
+    assert.equal(two.channelLabel,'7.1');
+    assert.equal(three.channelLabel,'7.1.9');
+    assert.equal(custom.channelLabel,'custom');
+});
+
 test('switching to runs view auto-opens active task without recursion',()=>{
     const h=harness();
     h.run("lastActiveTasks=[{task_id:'active-1',status:'progress',percent:45}];selectedRunId='';currentTaskId='';setActiveView('runs')");

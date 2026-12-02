@@ -1495,6 +1495,14 @@ async function fetchExistingFiles(){
     }
 }
 
+function channelLabelFromVersionCode(code){
+// 历史包名里的版本码可能只有 1~2 位（如 v7 / v71），按长度补全，避免拼出 undefined
+const digits=String(code||'');
+if(digits.length>=3)return `${digits[0]}.${digits[1]}.${digits.slice(2)}`;
+if(digits.length===2)return `${digits[0]}.${digits[1]}`;
+return digits?`V${digits} 全量`:'other';
+}
+
 function formatPackageDisplay(f){
     const displayName=stripOssArtifactSuffix(f.name);
     const m=displayName.match(/deepflow_patch_v(\d+)_(.+)_(.+)\.tar\.gz/);
@@ -1504,7 +1512,7 @@ function formatPackageDisplay(f){
     else if(custom)label='自定义镜像包'+(f.mtime?'':customTimeLabel(custom[1]));
     else label=displayName.replace('deepflow_patch_','').replace('.tar.gz','');
     const code=m?'v'+m[1]:(custom?'custom':'');
-    const channelLabel=m?`${m[1][0]}.${m[1][1]}.${m[1].slice(2)}`:(custom?'custom':'other');
+    const channelLabel=m?channelLabelFromVersionCode(m[1]):(custom?'custom':'other');
     return {label,code,channelLabel,friendlyName:displayName,isCustom:!!custom};
 }
 
