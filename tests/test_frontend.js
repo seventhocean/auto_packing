@@ -237,6 +237,20 @@ test('task downloads use their unique OSS object and failed uploads expose no do
     assert.ok(!rendered.includes('onclick='));
 });
 
+test('patch runs label their version-line chip with the teal patch variant',()=>{
+    const h=harness();
+    const patch=h.context.taskRowHtml({task_id:'patch',task_type:'v6',mode:'patch',channel:'7.1.9',current_version:'152-20261201',target_version:'153-20261202',complete:true},false,0);
+    assert.ok(patch.includes('class="task-channel is-patch"'));
+    assert.ok(patch.includes('7.1.9'));
+    assert.ok(patch.includes('152 → 153'));
+    assert.ok(!patch.includes('is-custom'));
+    const active=h.context.taskRowHtml({task_id:'active',task_type:'v6',mode:'patch',channel:'7.1.9',status:'progress',percent:10},true,0);
+    assert.ok(active.includes('class="task-channel is-patch"'));
+    const custom=h.context.taskRowHtml({task_id:'custom',task_type:'v7',mode:'custom',image_count:1,complete:true},false,0);
+    assert.ok(custom.includes('class="task-channel is-custom"'));
+    assert.ok(!custom.includes('is-patch'));
+});
+
 test('v6 preview matches existing OSS packages despite unique artifact suffix',()=>{
     const h=harness();
     h.run(`

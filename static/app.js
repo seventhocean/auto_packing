@@ -1226,7 +1226,8 @@ function taskRowHtml(t,isActive,serverTime){
     const duration=created?formatDuration((isActive?serverTime:updated)-created):'';
     const isCustom=(t.mode==='custom'||t.task_type==='v7');
     const chipText=t.channel||(isCustom?'自定义':'');
-    const chip=chipText?`<span class="task-channel${isCustom?' is-custom':''}">${escapeHtml(chipText)}</span>`:'';
+    const chipVariant=isCustom?' is-custom':' is-patch';
+    const chip=chipText?`<span class="task-channel${chipVariant}">${escapeHtml(chipText)}</span>`:'';
     const selected=(t.task_id&&t.task_id===selectedRunId)?' selected':'';
 
     const customCls=isCustom?' is-custom':'';

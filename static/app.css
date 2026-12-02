@@ -1833,6 +1833,12 @@ body {
     border-color: var(--coral-border);
 }
 
+.task-channel.is-patch {
+    color: var(--teal-ink);
+    background: var(--teal-soft);
+    border-color: var(--teal-border);
+}
+
 .task-label {
     font-family: var(--font-mono);
     font-size: 12.5px;
