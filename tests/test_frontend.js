@@ -275,6 +275,21 @@ test('artifact channel label tolerates one- and two-digit version codes',()=>{
     assert.equal(custom.channelLabel,'custom');
 });
 
+test('copy curl prefers the public OSS url and falls back to the app route',()=>{
+    const h=harness();
+    let copied='';
+    h.context.recordCopy=text=>{copied=text};
+    h.run('copyTextToClipboard=recordCopy');
+    h.run("existingFilesData=[{name:'a.tar.gz',https_url:'https://publicshare-unsafe.oss-cn-beijing.aliyuncs.com/tmp/a.tar.gz'}]");
+    h.run("copyCurlCommand('a.tar.gz')");
+    assert.ok(copied.includes('https://publicshare-unsafe.oss-cn-beijing.aliyuncs.com/tmp/a.tar.gz'));
+    assert.ok(!copied.includes('download-existing'));
+    copied='';
+    h.run("existingFilesData=[{name:'b.tar.gz',https_url:''}]");
+    h.run("copyCurlCommand('b.tar.gz')");
+    assert.ok(copied.includes('/download-existing/'));
+});
+
 test('switching to runs view auto-opens active task without recursion',()=>{
     const h=harness();
     h.run("lastActiveTasks=[{task_id:'active-1',status:'progress',percent:45}];selectedRunId='';currentTaskId='';setActiveView('runs')");

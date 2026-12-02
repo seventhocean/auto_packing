@@ -778,7 +778,11 @@ function requestNotificationPermission(){
 }
 
 function copyCurlCommand(fileName){
-    const url=`${window.location.origin}/download-existing/${encodeURIComponent(fileName)}`;
+    // 优先用 OSS 公开直链：不过期、不含签名凭据，内网地址外界访问不到
+    const entry=(existingFilesData||[]).find(f=>f.name===fileName);
+    const url=(entry&&entry.https_url)
+        ? entry.https_url
+        : `${window.location.origin}/download-existing/${encodeURIComponent(fileName)}`;
     const cmd=`curl -fLO "${url}"`;
     copyTextToClipboard(cmd,'已复制 curl 下载命令');
 }
@@ -1567,7 +1571,7 @@ function renderExistingFiles(files){
             +`<div class="pkg-cell-size">${mb} MB</div>`
             +`<div class="pkg-cell-time">${escapeHtml(mtimeText)}</div>`
             +`<div class="pkg-actions">`
-            +`<button type="button" class="pkg-action-btn" title="复制跳板机 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY} 复制 curl</button>`
+            +`<button type="button" class="pkg-action-btn" title="复制 OSS 直链 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY} 复制 curl</button>`
             +`<a class="pkg-action-btn" href="/download-existing/${encodeURIComponent(f.name)}" data-download="1">${ICON_DOWNLOAD} 下载</a>`
             +`</div></div>`;
     }).join('');

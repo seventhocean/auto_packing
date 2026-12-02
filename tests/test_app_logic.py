@@ -661,6 +661,24 @@ class AppLogicTest(unittest.TestCase):
         self.assertEqual(ap.package_oss_uri('a.tar.gz'),
                          'oss://publicshare-unsafe/a.tar.gz')
 
+    def test_oss_public_url_uses_bucket_and_endpoint(self):
+        self._patch_storage(oss_endpoint='oss-cn-beijing.aliyuncs.com')
+        self.assertEqual(
+            ap.oss_public_url('a.tar.gz'),
+            'https://publicshare-unsafe.oss-cn-beijing.aliyuncs.com/tmp/auto_packing/packages/a.tar.gz')
+
+    def test_oss_public_url_without_prefix(self):
+        self._patch_storage(oss_prefix='', oss_endpoint='oss-cn-beijing.aliyuncs.com')
+        self.assertEqual(ap.oss_public_url('a.tar.gz'),
+                         'https://publicshare-unsafe.oss-cn-beijing.aliyuncs.com/a.tar.gz')
+
+    def test_oss_public_url_is_none_when_local_or_missing(self):
+        self._patch_storage(backend='local')
+        self.assertIsNone(ap.oss_public_url('a.tar.gz'))
+        self._patch_storage(oss_endpoint='')
+        self.assertIsNone(ap.oss_public_url('a.tar.gz'))
+        self.assertIsNone(ap.oss_public_url(''))
+
     def test_oss_ls_line_parsing(self):
         line = ('2026-10-28 11:09:56 +0000 UTC            5         Standard   '
                 'D8E8FCA2DC0F896FD7CB4CB0031BA249      '

@@ -140,6 +140,8 @@ DEFAULT_CONFIG = {
         "backend": "local",
         "oss_bucket": "publicshare-unsafe",
         "oss_prefix": "tmp/auto_packing/packages/",
+        # 公开直链域名：桶允许匿名读时，前端可直接给出不签名、不过期的 URL
+        "oss_endpoint": "oss-cn-beijing.aliyuncs.com",
         "presign_seconds": 900,          # 签名 URL 有效期
         "oss_timeout_seconds": 120,      # 列举/签名超时
         "upload_timeout_seconds": 3600,  # 上传超时（大包可能几 GB）
@@ -191,6 +193,7 @@ def load_app_config():
         storage['backend'] = 'local'
     storage['oss_bucket'] = str(storage['oss_bucket']).strip()
     storage['oss_prefix'] = str(storage['oss_prefix']).strip()
+    storage['oss_endpoint'] = str(storage.get('oss_endpoint') or 'oss-cn-beijing.aliyuncs.com').strip().strip('/')
     storage['presign_seconds'] = int(storage['presign_seconds'])
     storage['oss_timeout_seconds'] = int(storage['oss_timeout_seconds'])
     storage['upload_timeout_seconds'] = int(storage['upload_timeout_seconds'])
@@ -1136,6 +1139,23 @@ def package_oss_uri(package_name):
     return "oss://{}/{}/".format(bucket, prefix) if prefix else "oss://{}/".format(bucket)
 
 
+def oss_public_url(package_name):
+    """拼出 OSS 公开直链（要求桶允许匿名读）；未启用 OSS 或名字为空返回 None。
+
+    与签名 URL 的区别：直链不过期、不含任何凭据，可以直接发给外部使用；
+    代价是下载文件名就是对象名（带唯一后缀），没有友好名。
+    """
+    if not oss_enabled() or not package_name:
+        return None
+    bucket = str(STORAGE_CONFIG.get('oss_bucket') or '').strip()
+    endpoint = str(STORAGE_CONFIG.get('oss_endpoint') or '').strip().strip('/')
+    if not bucket or not endpoint:
+        return None
+    prefix = _oss_prefix_normalized()
+    path = '/'.join(p for p in (prefix, quote(str(package_name).lstrip('/'))) if p)
+    return 'https://{}.{}/{}'.format(bucket, endpoint, path)
+
+
 def _run_ossutil(args, timeout_seconds):
     """执行 ossutil 子进程（复用 entrypoint 生成的 .ossutilconfig）。"""
     return subprocess.run(
@@ -1917,6 +1937,10 @@ def api_existing_packages():
                     packages.sort(key=lambda p: p.get("mtime") or 0, reverse=True)
             except Exception as exc:
                 write_log(f"合并 OSS 升级包列表失败（仅返回本地）：{exc}", level="WARNING")
+
+        # 附带 OSS 公开直链，前端复制命令时优先用它（不受内网限制、不含签名凭据）
+        for pkg in packages:
+            pkg['https_url'] = oss_public_url(pkg.get('name')) or ''
 
         return jsonify({
             "success": True,
