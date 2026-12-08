@@ -109,6 +109,46 @@ class DeliveryScriptTest(unittest.TestCase):
         listing.write_text(text, encoding='utf-8')
         return self.run_script('pull_save.sh', '-d', self.root / 'output', '-f', listing, **environment)
 
+    def test_patch_manifest_uses_last_assignment_even_when_tag_decreases(self):
+        script = 'get_patch_image_tag_list.sh'
+        shutil.copy2(ROOT / 'bin' / script, self.root / 'bin' / script)
+        nuwa = self.root / 'nuwa'
+        (nuwa / '.git').mkdir(parents=True)
+        versions = self.root / 'versions.txt'
+        versions.write_text('01-start\n02-change\n03-target\n')
+        for patch, lines in [('02-change', 'agent:v6.6.20\nserver:v6.6.1\n'),
+                             ('03-target', 'agent:v6.6.19\n')]:
+            folder = nuwa / '6.6/6.6.9' / patch
+            folder.mkdir(parents=True)
+            (folder / 'make.sh').write_text(lines)
+        # Stand in for the locked git pull so the test never reaches a repository.
+        flock = self.root / 'tools/flock'
+        flock.write_text('#!/bin/sh\n[ "$4 $5 $6" = "git pull --ff-only" ]\n')
+        flock.chmod(0o755)
+        output = self.root / 'output/list.txt'
+        result = self.run_script(script, '01-start', '03-target', output,
+                                 NUWA_DIR=str(nuwa), OSS_PATCH_LIST_FILE=str(versions),
+                                 NUWA_MAJOR='6.6', NUWA_MINOR='6.6.9', IMAGE_TAG_PREFIX='v6.6')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_text().splitlines(), ['agent_tag: v6.6.19', 'server_tag: v6.6.1'])
+
+    def test_customer_check_requires_all_deployed_versions_to_match(self):
+        kubectl = self.root / 'tools/kubectl'
+        kubectl.write_text('#!/bin/sh\nprintf "%s" "$POD_IMAGES"\nexit "$KUBE_STATUS"\n')
+        kubectl.chmod(0o755)
+        (self.root / 'patch_image_tag_list.txt').write_text('agent_tag: v2\nserver:v1')
+        matched = 'registry/team/agent:v2\nregistry/team/server:v1\n'
+        cases = [(matched, 0, True), (matched + 'registry/team/agent:v1\n', 0, False),
+                 ('registry/team/agent:v2\n', 0, False), (matched, 1, False)]
+        for images, kube_status, success in cases:
+            with self.subTest(images=images, kube_status=kube_status):
+                result = subprocess.run(['bash', str(ROOT / 'bin/deepflow_patch_upgrade.sh'), '--check'],
+                                        cwd=self.root, capture_output=True, text=True, timeout=10,
+                                        env=dict(self.environment, POD_IMAGES=images, KUBE_STATUS=str(kube_status)))
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+                if not kube_status:
+                    self.assertIn('server:v1', result.stdout)
+
     def tool_calls(self, name):
         return [item for item in map(json.loads, self.calls.read_text().splitlines())
                 if item['tool'] == name] if self.calls.exists() else []

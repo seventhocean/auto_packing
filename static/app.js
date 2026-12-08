@@ -1048,7 +1048,7 @@ function handleBuildStatus(d){
         case'progress':st.textContent='构建中';updateProgressBar(d.percent,'');mt.textContent=d.message||'';break;
         case'complete':
             st.textContent='已完成';updateProgressBar(100,'success');mt.textContent='构建完成，升级包已生成';
-            newPackageName=d.oss_object_name||d.package_name||'';
+            newPackageName=deliveredPackageName(d);
             showCancelButton(false);
             finishBuild();
             setCompletionActions(newPackageName,currentInspectedMeta);
@@ -1248,7 +1248,7 @@ function taskRowHtml(t,isActive,serverTime){
 
     const actions=[];
     if(t.package_name&&!t.error&&!t.upload_failed){
-        actions.push(`<a class="btn-mini" href="/download-existing/${encodeURIComponent(t.oss_object_name||t.package_name)}" data-download="1">下载</a>`);
+        actions.push(`<a class="btn-mini" href="/download-existing/${encodeURIComponent(deliveredPackageName(t))}" data-download="1">下载</a>`);
     }
     if(!t.cancelled){
         const retryLabel=t.upload_retry_available?'重试上传':'重试';
@@ -1425,6 +1425,10 @@ async function cancelTaskFromOverview(taskId,btn){
     }
 }
 
+function deliveredPackageName(task){
+    return (task.oss_uri && task.oss_object_name) || task.package_name || '';
+}
+
 function setCompletionActions(packageName,meta){
     const download=document.getElementById('btnDownloadPackage');
     const retryBtn=document.getElementById('btnRetryInspector');
@@ -1572,7 +1576,7 @@ function renderExistingFiles(files){
             +`<div class="pkg-cell-size">${mb} MB</div>`
             +`<div class="pkg-cell-time">${escapeHtml(mtimeText)}</div>`
             +`<div class="pkg-actions">`
-            +`<button type="button" class="pkg-action-btn" title="复制 OSS 直链 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY} 复制 curl</button>`
+            +`<button type="button" class="pkg-action-btn" title="复制 curl 下载命令" data-copy-cmd="${escapeHtml(f.name)}">${ICON_COPY} 复制 curl</button>`
             +`<a class="pkg-action-btn" href="/download-existing/${encodeURIComponent(f.name)}" data-download="1">${ICON_DOWNLOAD} 下载</a>`
             +`</div></div>`;
     }).join('');

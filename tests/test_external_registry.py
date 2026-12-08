@@ -39,3 +39,15 @@ class ExternalRegistryGuardTest(unittest.TestCase):
                            'images': ['fauths:feature-6814-cas-logout-v7.1.826']})
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.get_json()['success'])
+
+    def test_legacy_get_custom_builds_use_the_same_registry_rules(self):
+        base = {'series': 'v7', 'images': EXTERNAL}
+        denied = self.client.get('/build', query_string=base)
+        self.assertEqual(denied.status_code, 400)
+        self.assertEqual(denied.get_json()['external_images'], [EXTERNAL])
+        self.assertEqual(self.redis.llen(ap.build_queue_key()), 0)
+        for query in (dict(base, allow_external_registry='true'), dict(base, images='agent:v1')):
+            with self.client.get('/build', query_string=query, buffered=False) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, 'text/event-stream')
+            self.assertIsNotNone(self.redis.rpop(ap.build_queue_key()))

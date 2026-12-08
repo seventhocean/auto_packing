@@ -170,8 +170,11 @@ function get_patch_image_tag_list() {
             grep ":${IMAGE_TAG_PREFIX}" "$make_file" >> ${TMP_PATCH_IMAGE_TAG_LIST_FILE} 2>/dev/null || true
         fi
     done
-    # 过滤需要更新的镜像列表
-    cat ${TMP_PATCH_IMAGE_TAG_LIST_FILE} | sed 's/^[[:space:]]*//' | sort -V | tac | awk -F: '!seen[$1]++' | tac | sed -E 's/^([^:]+):(.+)$/\1_tag: \2/' >> ${PATCH_IMAGE_TAG_LIST_FILE}
+    # 输入已按 patch 顺序排列；同组件以最后一次声明为准，允许目标 patch 回退 tag。
+    sed 's/^[[:space:]]*//' "${TMP_PATCH_IMAGE_TAG_LIST_FILE}" |
+        awk -F: '{ last[$1] = $0 } END { for (name in last) print last[name] }' |
+        LC_ALL=C sort |
+        sed -E 's/^([^:]+):(.+)$/\1_tag: \2/' > "${PATCH_IMAGE_TAG_LIST_FILE}"
 }
 
 # 主函数

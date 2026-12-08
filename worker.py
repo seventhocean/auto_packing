@@ -224,6 +224,21 @@ def process_task(payload, raw_payload=None):
             release_build_slot(task_id, owner)
 
 
+# A lost reply can replay this entire operation. A serial worker must finish
+# its oldest unacknowledged processing record before moving another message.
+_CLAIM_NEXT = """-- claim_next_v1
+if redis.call('EXISTS', KEYS[1]) == 0 then return nil end
+return redis.call('LINDEX', KEYS[2], -1)
+    or redis.call('RPOPLPUSH', KEYS[3], KEYS[2])
+    or redis.call('RPOPLPUSH', KEYS[4], KEYS[2])
+"""
+
+
+def claim_next_task():
+    return redis_client.eval(_CLAIM_NEXT, 4, HEARTBEAT_KEY, PROCESSING_QUEUE_KEY,
+                             build_upload_queue_key(WORKER_ID), build_queue_key())
+
+
 def main():
     write_log("构建 worker 启动成功，worker_id={}".format(WORKER_ID))
     redis_client.set(HEARTBEAT_KEY, str(int(time.time())), ex=HEARTBEAT_TTL_SECONDS)
@@ -236,18 +251,14 @@ def main():
 
     while True:
         try:
-            if not redis_client.exists(HEARTBEAT_KEY):
-                time.sleep(1)
-                continue
-            raw_payload = redis_client.rpoplpush(build_upload_queue_key(WORKER_ID), PROCESSING_QUEUE_KEY)
-            if not raw_payload:
-                raw_payload = redis_client.brpoplpush(build_queue_key(), PROCESSING_QUEUE_KEY, timeout=5)
+            raw_payload = claim_next_task()
         except Exception as exc:
             # Redis 短暂不可用时继续重试，避免 worker 进程直接退出
             write_log("读取构建队列失败：{}".format(str(exc)), level="WARNING")
             time.sleep(5)
             continue
-        if not raw_payload:
+        if raw_payload is None:
+            time.sleep(1)
             continue
 
         try:

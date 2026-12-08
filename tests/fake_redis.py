@@ -193,6 +193,15 @@ class FakeRedis:
             self._purge()
             keys, args = list(values[:number_of_keys]), list(values[number_of_keys:])
             marker = script.splitlines()[0].strip()
+            if marker == '-- claim_next_v1':
+                heartbeat, processing, uploads, queue = keys
+                if not self.exists(heartbeat):
+                    return None
+                pending = self.lrange(processing, -1, -1)
+                if pending:
+                    return pending[0]
+                moved = self.rpoplpush(uploads, processing)
+                return moved if moved is not None else self.rpoplpush(queue, processing)
             if marker == '-- write_task_status_v1':
                 if args[0] and self.get(keys[0]) != args[0]:
                     return -1

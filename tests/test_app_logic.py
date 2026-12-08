@@ -672,6 +672,27 @@ class AppLogicTest(unittest.TestCase):
         self.assertEqual(ap.oss_public_url('a.tar.gz'),
                          'https://publicshare-unsafe.oss-cn-beijing.aliyuncs.com/a.tar.gz')
 
+    def test_public_url_encodes_the_entire_object_key(self):
+        self._patch_storage(oss_endpoint='example.test', oss_prefix='历史 包/#one?/100%')
+        uri = ap.package_oss_uri('test file.tar.gz')
+        listing = f'2026-12-01 11:00:00 +0000 UTC 5 Standard ABC {uri}\n'
+        with patch.object(ap, '_run_ossutil') as oss:
+            oss.return_value.returncode = 0
+            oss.return_value.stdout = listing
+            files = ap.app.test_client().get('/existing-packages').get_json()['files']
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0]['https_url'],
+                         'https://publicshare-unsafe.example.test/%E5%8E%86%E5%8F%B2%20%E5%8C%85/'
+                         '%23one%3F/100%25/test%20file.tar.gz')
+
+    def test_public_url_requires_explicit_endpoint_in_config(self):
+        config = Path(self.tmpdir) / 'config.yaml'
+        for setting in ('', '  oss_endpoint: ""\n', '  oss_endpoint: null\n'):
+            with self.subTest(setting=setting), patch.object(ap, 'APP_CONFIG_PATH', str(config)):
+                config.write_text('package_storage:\n  backend: oss\n' + setting)
+                with patch.dict(ap.STORAGE_CONFIG, ap.load_app_config()['package_storage']):
+                    self.assertIsNone(ap.oss_public_url('file.tar.gz'))
+
     def test_oss_public_url_is_none_when_local_or_missing(self):
         self._patch_storage(backend='local')
         self.assertIsNone(ap.oss_public_url('a.tar.gz'))
@@ -727,11 +748,12 @@ class AppLogicTest(unittest.TestCase):
         self.assertGreater(packages[0]['mtime'], 0)
 
     def test_existing_packages_merges_oss_and_local(self):
-        self._patch_storage()
+        self._patch_storage(oss_endpoint='example.test')
         import time as _t
         original_local = ap.get_existing_packages
         original_remote = ap.list_oss_packages
         ap.get_existing_packages = lambda: [
+            {'name': 'old.tar.gz', 'size': 11, 'mtime': 1, 'source': 'local'},
             {'name': 'local.tar.gz', 'size': 10, 'mtime': _t.time(), 'source': 'local'}]
         ap.list_oss_packages = lambda: [
             {'name': 'remote.tar.gz', 'size': 20, 'mtime': _t.time() - 60, 'source': 'oss'},
@@ -741,8 +763,15 @@ class AppLogicTest(unittest.TestCase):
 
         data = ap.app.test_client().get('/existing-packages').get_json()
         names = [f['name'] for f in data['files']]
-        self.assertEqual(sorted(names), ['local.tar.gz', 'remote.tar.gz'])
+        self.assertEqual(sorted(names), ['local.tar.gz', 'old.tar.gz', 'remote.tar.gz'])
+        urls = {f['name']: f['https_url'] for f in data['files']}
+        self.assertEqual(urls['old.tar.gz'], '')
+        for name in ('local.tar.gz', 'remote.tar.gz'):
+            self.assertEqual(urls[name], ap.oss_public_url(name))
         self.assertEqual(data['storage_backend'], 'oss')
+        with patch.object(ap, 'list_oss_packages', return_value=[]):
+            files = ap.app.test_client().get('/existing-packages').get_json()['files']
+            self.assertTrue(all(f['https_url'] == '' for f in files))
 
     def test_cleanup_deletes_oss_object_for_removed_package(self):
         d = self._make_packages(3)

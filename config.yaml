@@ -27,6 +27,8 @@ package_storage:
   backend: oss
   oss_bucket: publicshare-unsafe
   oss_prefix: tmp/auto_packing/packages/
+  # 仅公开读的产物启用匿名直链；私有桶留空以使用应用签名下载。
+  oss_endpoint: oss-cn-beijing.aliyuncs.com
   presign_seconds: 900          # 签名 URL 有效期（秒）
   oss_timeout_seconds: 120      # 列举/签名超时
   upload_timeout_seconds: 3600  # 上传超时（大包可能几 GB）

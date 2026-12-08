@@ -178,6 +178,20 @@ class PackageDeliveryTest(unittest.TestCase):
         sign.assert_called_once_with(finished['oss_object_name'],
                                      download_name=finished['package_name'])
         self.assertNotEqual(finished['oss_object_name'], finished['package_name'])
+        recent = self.client.get('/tasks/overview').get_json()['recent'][0]
+        self.assertEqual(recent['oss_uri'], finished['oss_uri'])
+
+    def test_local_delivery_uses_the_archive_name(self):
+        with patch.dict(ap.STORAGE_CONFIG, backend='local'), \
+                patch.object(ap, '_run_and_stream', side_effect=self.export), patch.object(ap.time, 'sleep'):
+            worker.process_task(self.task())
+            status = ap.get_task_status('task', include_logs=False)
+            self.assertTrue(status['complete'])
+            self.assertIsNone(status['oss_object_name'])
+            self.assertIsNone(status['oss_uri'])
+            with self.client.get('/download-existing/' + status['package_name']) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, Path(status['package_path']).read_bytes())
 
     def test_retry_upload_rejects_dead_original_worker(self):
         self.failed_upload()

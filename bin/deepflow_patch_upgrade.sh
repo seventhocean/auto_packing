@@ -188,53 +188,48 @@ upgrade_components() {
 
 check_image() {
   echo -e "\n\033[1;34m[检查] 检查已升级镜像版本...\033[0m"
-  controller_version=()
+  local observed line expected component actual found failures=0 checked=0
+  if ! observed=$(kubectl get pod -n deepflow \
+      -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' |
+      awk -F/ 'NF {print $NF}' | sort -u); then
+    echo "无法读取集群镜像版本" >&2
+    return 1
+  fi
 
-  # 读取kubectl输出并清理格式
-  while IFS= read -r line; do
-      cleaned_line=$(echo "$line" | sed -e 's/[[:space:]]*$//')
-      controller_version+=("$cleaned_line")
-  done < <(kubectl get pod -n deepflow -o jsonpath='{range.items[*]}{.metadata.name}: {range.spec.containers[*]}{.image}{"\n"}{end}{end}' | awk -F'[/:]' '{printf "%s:%s\n", $(NF-1), $NF}' | sort -u)
-
-  # 读取文件并对比版本
-  while IFS= read -r line; do
-      [[ -z "$line" || "$line" =~ ^# ]] && continue
-
-      # 处理格式：去回车、去首尾空格、统一转为 name:tag 格式
-      # 兼容两种格式：name_tag: v6.6.822 和 name: v6.6.822
-      processed_line=$(echo "$line" | tr -d '\r' | sed -E -e 's/_tag:[[:space:]]+/:/' -e 's/:[[:space:]]+/:/' | xargs)
-
-      # 提取镜像名和版本
-      image_name=$(echo "$processed_line" | cut -d: -f1)
-      file_version=$(echo "$processed_line" | cut -d: -f2)
-
-					
-      if [[ ! "$processed_line" =~ ^[A-Za-z0-9_-]+:[A-Za-z0-9._-]+$ ]]; then
-          printf "\033[33m【Skip】 \033[0m 请检查格式：%-40s\n" "$processed_line"
-          continue
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    expected=$(printf '%s\n' "$line" | tr -d '\r' |
+      sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/_tag:[[:space:]]+/:/; s/:[[:space:]]+/:/')
+    if [[ ! "$expected" =~ ^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$ ]]; then
+      printf '【False】无法校验镜像格式：%s\n' "$line"
+      failures=1
+      continue
+    fi
+    checked=1
+    component=${expected%:*}
+    found=0
+    while IFS= read -r actual; do
+      actual=${actual%%@*}
+      [[ "${actual%%:*}" == "$component" ]] || continue
+      found=1
+      if [[ "$actual" == "$expected" ]]; then
+        printf '\033[32m【True】 \033[0m 预期版本：%-40s 当前版本：%s\n' "$expected" "$actual"
+      else
+        printf '\033[31m【False】\033[0m 预期版本：%-40s 当前版本：%s\n' "$expected" "$actual"
+        failures=1
       fi
+    done <<< "$observed"
+    if [[ "$found" == 0 ]]; then
+      printf '\033[31m【False】\033[0m 预期版本：%-40s 当前版本：未找到\n' "$expected"
+      failures=1
+    fi
+  done < "$patch_image_list"
 
-      # 查找并对比版本
-      found=0
-      for version in "${controller_version[@]}"; do
-          if echo "$version" | grep -Eq "^${image_name}([:-]|$)"; then
-              found=1
-              # 使用printf固定宽度，实现对齐显示
-              if [ "$version" = "$processed_line" ]; then
-                  printf "\033[32m【True】 \033[0m 预期版本：%-40s 当前版本：%s\n" "$processed_line" "$version"
-              else
-                  printf "\033[31m【False】\033[0m 预期版本：%-40s 当前版本：%s\n" "$processed_line" "$version"
-              fi
-
-              break
-          fi
-      done
-
-      # 未找到对应镜像
-      if [ $found -eq 0 ]; then
-          printf "\033[31m【False】\033[0m 预期版本：%-40s 当前版本：未找到\n" "$processed_line"
-      fi
-  done < "patch_image_tag_list.txt"
+  if [[ "$checked" == 0 ]]; then
+    echo "清单中没有可校验的镜像" >&2
+    return 1
+  fi
+  return "$failures"
 }
 
 # 回滚操作

@@ -46,6 +46,36 @@ class RecoveryTest(unittest.TestCase):
         ap.release_build_slot('task', 'first:1')
         self.assertFalse(self.redis.exists(ap.task_slot_key('task')))
 
+    def test_lost_claim_reply_resumes_processing_before_claiming_again(self):
+        import redis
+        processing = ap.build_processing_key(worker.WORKER_ID)
+        heartbeat = ap.worker_heartbeat_key(worker.WORKER_ID)
+        upload = ap.build_upload_queue_key(worker.WORKER_ID)
+        normal = ap.build_queue_key()
+        real_eval = self.redis.eval
+
+        def lose_reply(*args):
+            real_eval(*args)
+            raise redis.ConnectionError('claim committed, reply lost')
+
+        with patch.multiple(worker, PROCESSING_QUEUE_KEY=processing, HEARTBEAT_KEY=heartbeat):
+            for first_queue in (upload, normal):
+                with self.subTest(first_queue=first_queue):
+                    self.redis.lpush(first_queue, 'first')
+                    self.assertIsNone(worker.claim_next_task())
+                    self.redis.set(heartbeat, 'online', ex=60)
+                    with patch.object(self.redis, 'eval', side_effect=lose_reply):
+                        with self.assertRaises(redis.ConnectionError):
+                            worker.claim_next_task()
+                    self.redis.lpush(upload, 'retry')
+                    self.redis.lpush(normal, 'build')
+                    for expected in ('first', 'retry', 'build'):
+                        self.assertEqual(worker.claim_next_task(), expected)
+                        self.assertEqual(self.redis.lrange(processing, 0, -1), [expected])
+                        self.redis.lrem(processing, 1, expected)
+                    self.assertIsNone(worker.claim_next_task())
+                    self.redis.delete(heartbeat)
+
     def test_concurrent_acquire_obeys_limit(self):
         barrier = threading.Barrier(10)
         acquired = []

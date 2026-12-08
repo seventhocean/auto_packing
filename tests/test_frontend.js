@@ -122,7 +122,7 @@ test('lost SSE keeps the task and build controls locked until status is known',(
 
 test('fallback status polling handles progress and completion using the normal terminal flow',async()=>{
     const h=harness(),requests=[];
-    const complete={...activeStatus,status:'complete',complete:true,percent:100,package_name:'result.tar.gz',oss_object_name:'result_abcdef123456.tar.gz'};
+    const complete={...activeStatus,status:'complete',complete:true,percent:100,package_name:'result.tar.gz',oss_object_name:'result_abcdef123456.tar.gz',oss_uri:'oss://test/result_abcdef123456.tar.gz'};
     h.context.fetch=async url=>{requests.push(url);return jsonResponse({success:true,status:requests.length===1?activeStatus:complete})};
     h.run('refreshTaskOverview=()=>{};fetchExistingFiles=()=>{}');
     h.run("isBuilding=true;currentTaskId='task-a';handleStreamLost()");await flush();
@@ -225,8 +225,14 @@ test('upload failure retry submits only the upload endpoint and observes the ori
 
 test('task downloads use their unique OSS object and failed uploads expose no download',()=>{
     const h=harness();
-    const successful=h.context.taskRowHtml({task_id:'done',package_name:'result.tar.gz',oss_object_name:'result_abcdef123456.tar.gz',complete:true},false,0);
+    const delivered={task_id:'done',package_name:'result.tar.gz',oss_object_name:'result_abcdef123456.tar.gz',oss_uri:'oss://test/result_abcdef123456.tar.gz',complete:true};
+    const successful=h.context.taskRowHtml(delivered,false,0);
     assert.ok(successful.includes('/download-existing/result_abcdef123456.tar.gz'));
+    const legacyLocal={...delivered,oss_uri:null};
+    assert.ok(h.context.taskRowHtml(legacyLocal,false,0).includes('/download-existing/result.tar.gz'));
+    h.run('refreshTaskOverview=()=>{};fetchExistingFiles=()=>{}');
+    h.context.handleBuildStatus({...legacyLocal,status:'complete'});
+    assert.equal(h.document.getElementById('btnDownloadPackage').href,'/download-existing/result.tar.gz');
     const failed=h.context.taskRowHtml({task_id:'failed',package_name:'result.tar.gz',upload_failed:true,error:true,complete:true},false,0);
     assert.ok(!failed.includes('data-download'));
     h.context.renderExistingFiles([{name:'deepflow_patch_v669_01_03_abcdef123456.tar.gz',size:2097152,mtime:1700000000}]);

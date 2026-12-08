@@ -141,7 +141,7 @@ DEFAULT_CONFIG = {
         "oss_bucket": "publicshare-unsafe",
         "oss_prefix": "tmp/auto_packing/packages/",
         # 公开直链域名：桶允许匿名读时，前端可直接给出不签名、不过期的 URL
-        "oss_endpoint": "oss-cn-beijing.aliyuncs.com",
+        "oss_endpoint": "",
         "presign_seconds": 900,          # 签名 URL 有效期
         "oss_timeout_seconds": 120,      # 列举/签名超时
         "upload_timeout_seconds": 3600,  # 上传超时（大包可能几 GB）
@@ -193,7 +193,7 @@ def load_app_config():
         storage['backend'] = 'local'
     storage['oss_bucket'] = str(storage['oss_bucket']).strip()
     storage['oss_prefix'] = str(storage['oss_prefix']).strip()
-    storage['oss_endpoint'] = str(storage.get('oss_endpoint') or 'oss-cn-beijing.aliyuncs.com').strip().strip('/')
+    storage['oss_endpoint'] = str(storage.get('oss_endpoint') or '').strip().strip('/')
     storage['presign_seconds'] = int(storage['presign_seconds'])
     storage['oss_timeout_seconds'] = int(storage['oss_timeout_seconds'])
     storage['upload_timeout_seconds'] = int(storage['upload_timeout_seconds'])
@@ -213,9 +213,6 @@ redis_client = redis.Redis(
     db=REDIS_CONFIG['db'],
     password=REDIS_CONFIG['password'] or None,
     decode_responses=True,
-    # Worker uses blocking Redis list operations for queue polling.
-    # Keep socket timeout comfortably above the BRPOPLPUSH timeout to avoid
-    # treating an idle queue as a network read timeout.
     socket_timeout=30,
     socket_connect_timeout=5,
     health_check_interval=15,
@@ -620,6 +617,26 @@ def _create_v6_build_task(current_version, target_version, channel_key=DEFAULT_C
     })
 
 
+def _submit_custom_build(images, allow_external_registry):
+    try:
+        images = normalize_images(images)
+    except ValueError as exc:
+        return None, {'success': False, 'message': str(exc)}
+
+    external = [ref for ref in images if not ref.startswith(DEFAULT_REPOSITORY)]
+    if external and str(allow_external_registry).lower() not in ('1', 'true', 'yes'):
+        return None, {
+            'success': False,
+            'message': (
+                '以下镜像不在默认仓库 {}，本环境默认无法解析外部仓库，构建会在拉取阶段失败。'
+                '请改用内网镜像地址（同一镜像通常在内网仓库有备份）；'
+                '确需拉取外部仓库时，请确认网络与凭据可用后带上 allow_external_registry=true 重新提交。'
+            ).format(DEFAULT_REPOSITORY),
+            'external_images': external,
+        }
+    return _create_v7_build_task(images), None
+
+
 def _create_v7_build_task(images):
     """自定义镜像清单构建任务。"""
     timestamp = int(time.time() * 1000)
@@ -695,6 +712,7 @@ def get_tasks_overview(recent_limit=5):
             "package_name": status.get("package_name"),
             "download_url": status.get("download_url"),
             "oss_object_name": status.get("oss_object_name"),
+            "oss_uri": status.get("oss_uri"),
             "upload_failed": bool(status.get("upload_failed")),
             "upload_retry_available": bool(status.get("upload_retry_available")),
         }
@@ -1152,7 +1170,7 @@ def oss_public_url(package_name):
     if not bucket or not endpoint:
         return None
     prefix = _oss_prefix_normalized()
-    path = '/'.join(p for p in (prefix, quote(str(package_name).lstrip('/'))) if p)
+    path = quote('/'.join(p for p in (prefix, str(package_name).lstrip('/')) if p), safe='/')
     return 'https://{}.{}/{}'.format(bucket, endpoint, path)
 
 
@@ -1211,7 +1229,7 @@ def upload_package_to_oss(local_path, package_name, task_id=None):
 # ossutil ls 输出形如：
 # 2026-10-28 11:09:56 +0000 UTC            5   Standard   D8E8...   oss://bucket/prefix/x.tar.gz
 _OSS_LS_LINE_RE = re.compile(
-    r'^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}).*?\s(?P<size>\d+)\s+\S+\s+\S+\s+(?P<uri>oss://\S+)$'
+    r'^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}).*?\s(?P<size>\d+)\s+\S+\s+\S+\s+(?P<uri>oss://.+)$'
 )
 
 
@@ -1489,8 +1507,8 @@ def _complete_package(task_id, path, package_name, image_count, object_name=None
     owner = get_task_owner(task_id)
     worker_id = owner.rsplit(':', 1)[0] if owner else None
     # 每个任务/尝试使用独立对象，旧任务和同版本对的包不会覆盖本次交付。
-    object_name = object_name or (os.path.basename(path).removesuffix('.tar.gz') +
-                                 '_' + uuid.uuid4().hex[:12] + '.tar.gz')
+    if oss_enabled() and not object_name:
+        object_name = package_name.removesuffix('.tar.gz') + '_' + uuid.uuid4().hex[:12] + '.tar.gz'
     update_task_status(task_id, {
         'package_path': path, 'package_name': package_name, 'oss_object_name': object_name,
         'artifact_worker_id': worker_id, 'image_count': image_count,
@@ -1926,12 +1944,15 @@ def api_existing_packages():
     try:
         # 调用工具函数获取文件列表
         packages = get_existing_packages()
+        remote_names = set()
 
         # OSS 后端：合并远端列表（本地同名的以本地为准，避免重复）
         if oss_enabled():
             try:
                 local_names = {p["name"] for p in packages}
-                remote = [p for p in list_oss_packages() if p["name"] not in local_names]
+                remote_packages = list_oss_packages()
+                remote_names = {p["name"] for p in remote_packages}
+                remote = [p for p in remote_packages if p["name"] not in local_names]
                 if remote:
                     packages = packages + remote
                     packages.sort(key=lambda p: p.get("mtime") or 0, reverse=True)
@@ -1940,7 +1961,8 @@ def api_existing_packages():
 
         # 附带 OSS 公开直链，前端复制命令时优先用它（不受内网限制、不含签名凭据）
         for pkg in packages:
-            pkg['https_url'] = oss_public_url(pkg.get('name')) or ''
+            name = pkg['name']
+            pkg['https_url'] = (oss_public_url(name) or '') if name in remote_names else ''
 
         return jsonify({
             "success": True,
@@ -2154,25 +2176,9 @@ def api_build_post():
             images = data.get('images', [])
             if not isinstance(images, list) or not images:
                 return jsonify({"success": False, "message": "缺少必要参数：images 不能为空"}), 400
-            try:
-                images = normalize_images(images)
-            except ValueError as exc:
-                return jsonify({'success': False, 'message': str(exc)}), 400
-            # 本环境只保证能拉默认仓库；外部 registry 需要单独的 DNS/网络/凭据。
-            # 与其让构建跑到拉取阶段 DNS 超时重试三次才失败，不如入队前说清楚。
-            external = [ref for ref in images if not ref.startswith(DEFAULT_REPOSITORY)]
-            allow_external = str(data.get('allow_external_registry', '')).lower() in ('1', 'true', 'yes')
-            if external and not allow_external:
-                return jsonify({
-                    'success': False,
-                    'message': (
-                        '以下镜像不在默认仓库 {}，本环境默认无法解析外部仓库，构建会在拉取阶段失败。'
-                        '请改用内网镜像地址（同一镜像通常在内网仓库有备份）；'
-                        '确需拉取外部仓库时，请确认网络与凭据可用后带上 allow_external_registry=true 重新提交。'
-                    ).format(DEFAULT_REPOSITORY),
-                    'external_images': external,
-                }), 400
-            task_id = _create_v7_build_task(images)
+            task_id, error = _submit_custom_build(images, data.get('allow_external_registry'))
+            if error:
+                return jsonify(error), 400
         elif mode == 'patch':
             channel_key = resolve_channel(data.get('channel') or series)
             if not channel_key:
@@ -2314,25 +2320,9 @@ def api_build():
             images = [img.strip() for img in v7_images.split(',') if img.strip()]
             if not images:
                 return jsonify({"success": False, "message": "镜像列表为空，请输入有效镜像名称"}), 400
-            try:
-                images = normalize_images(images)
-            except ValueError as exc:
-                return jsonify({'success': False, 'message': str(exc)}), 400
-            # 本环境只保证能拉默认仓库；外部 registry 需要单独的 DNS/网络/凭据。
-            # 与其让构建跑到拉取阶段 DNS 超时重试三次才失败，不如入队前说清楚。
-            external = [ref for ref in images if not ref.startswith(DEFAULT_REPOSITORY)]
-            allow_external = str(data.get('allow_external_registry', '')).lower() in ('1', 'true', 'yes')
-            if external and not allow_external:
-                return jsonify({
-                    'success': False,
-                    'message': (
-                        '以下镜像不在默认仓库 {}，本环境默认无法解析外部仓库，构建会在拉取阶段失败。'
-                        '请改用内网镜像地址（同一镜像通常在内网仓库有备份）；'
-                        '确需拉取外部仓库时，请确认网络与凭据可用后带上 allow_external_registry=true 重新提交。'
-                    ).format(DEFAULT_REPOSITORY),
-                    'external_images': external,
-                }), 400
-            task_id = _create_v7_build_task(images)
+            task_id, error = _submit_custom_build(images, request.args.get('allow_external_registry'))
+            if error:
+                return jsonify(error), 400
         else:
             channel_key = resolve_channel(request.args.get('channel') or series)
             if not channel_key:
